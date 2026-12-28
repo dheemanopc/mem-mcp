@@ -95,6 +95,19 @@
   },
   "additionalProperties": false,
   "properties": {
+    "agent": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Agent"
+    },
     "check_contradictions": {
       "default": false,
       "title": "Check Contradictions",
@@ -226,6 +239,22 @@
       ],
       "default": null,
       "title": "Team Id"
+    },
+    "to": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "To"
     },
     "ttl_seconds": {
       "anyOf": [

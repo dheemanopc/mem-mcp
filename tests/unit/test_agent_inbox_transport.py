@@ -55,7 +55,7 @@ def _client() -> TestClient:
     from mem_mcp.mcp.tools._deps import NoopQuotas, ToolDeps
 
     registry = ToolRegistry()
-    registry.register(_FakeWrite)  # type: ignore[arg-type]  # reason: test tool class, not a BaseTool instance
+    registry.register(_FakeWrite)
     app = FastAPI()
     deps = ToolDeps(embeddings=MagicMock(), audit=NoopAuditLogger(), quotas=NoopQuotas())
     app.include_router(make_mcp_router(registry=registry, db_pool=MagicMock(), deps=deps))
@@ -84,7 +84,8 @@ def _call(client: TestClient, args: dict[str, Any]) -> dict[str, Any]:
         },
     )
     assert resp.status_code == 200
-    return resp.json()["result"]
+    result: dict[str, Any] = resp.json()["result"]
+    return result
 
 
 def test_write_with_agent_token_carries_inbox_and_a_salient_line(

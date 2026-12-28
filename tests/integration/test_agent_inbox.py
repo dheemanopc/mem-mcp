@@ -136,6 +136,11 @@ def _ids(inbox: dict[str, Any]) -> list[str]:
     return [m["id"] for m in inbox["messages"]]
 
 
+def _code(err: pytest.ExceptionInfo[JsonRpcError]) -> Any:
+    assert err.value.data is not None
+    return err.value.data["code"]
+
+
 async def _set(pool: Any, sql: str, *args: Any) -> None:
     async with pool.acquire() as conn:
         await conn.execute(sql, *args)
@@ -289,11 +294,12 @@ async def test_async_write_stamps_at_submit_and_queues_no_token(env: Any) -> Non
     ctx = env["ctx"]
     pm = await _register(ctx, project=PROJECT, role="pm")
     ack = await MemoryWriteAsyncTool()(
-        ctx, MemoryWriteInput(content="async to worker", agent=pm.token, to="worker")
+        ctx, MemoryWriteInput(content="async to worker", agent=pm.token, to=["worker"])
     )
     async with env["pool"].acquire() as conn:
         raw = await conn.fetchval(
-            "SELECT payload FROM async_write_queue WHERE request_id = $1", ack.request_id
+            "SELECT payload FROM async_write_queue WHERE request_id = $1",
+            ack.request_id,  # type: ignore[attr-defined]  # reason: tool returns BaseModel
         )
     payload = json.loads(raw) if isinstance(raw, str) else raw
     assert payload["agent"] is None and payload["to"] is None
@@ -302,7 +308,7 @@ async def test_async_write_stamps_at_submit_and_queues_no_token(env: Any) -> Non
 
 async def test_to_without_agent_is_rejected() -> None:
     with pytest.raises(ValidationError):
-        MemoryWriteInput(content="x", to="worker")
+        MemoryWriteInput(content="x", to=["worker"])
 
 
 async def test_recipient_in_another_project_is_rejected(env: Any) -> None:
@@ -310,13 +316,13 @@ async def test_recipient_in_another_project_is_rejected(env: Any) -> None:
     pm = await _register(ctx, project=PROJECT, role="pm")
     with pytest.raises(JsonRpcError) as err:
         await _write(ctx, pm.token, "x", to="other-project/worker/1")
-    assert err.value.data["code"] == "agent_recipient_invalid"
+    assert _code(err) == "agent_recipient_invalid"
 
 
 async def test_unregistered_token_is_rejected(env: Any) -> None:
     with pytest.raises(JsonRpcError) as err:
         await _write(env["ctx"], "agent-edge/pm/9#1", "x", to="worker")
-    assert err.value.data["code"] == "agent_unknown"
+    assert _code(err) == "agent_unknown"
 
 
 # ---- resume / takeover / fencing -----------------------------------------
@@ -327,7 +333,7 @@ async def test_resume_of_live_identity_is_refused(env: Any) -> None:
     await _register(ctx, project=PROJECT, role="pm")
     with pytest.raises(JsonRpcError) as err:
         await _register(ctx, resume="agent-edge/pm/1", reason="new chat")
-    assert err.value.data["code"] == "agent_live"
+    assert _code(err) == "agent_live"
 
 
 async def test_resume_after_lease_fences_old_token_and_returns_context(env: Any) -> None:
@@ -351,7 +357,7 @@ async def test_resume_after_lease_fences_old_token_and_returns_context(env: Any)
 
     with pytest.raises(JsonRpcError) as err:
         await _write(ctx, pm.token, "old session still writing", to="worker")
-    assert err.value.data["code"] == "agent_fenced"
+    assert _code(err) == "agent_fenced"
 
 
 async def test_takeover_needs_reason_then_fences_live_holder(env: Any) -> None:
@@ -359,13 +365,13 @@ async def test_takeover_needs_reason_then_fences_live_holder(env: Any) -> None:
     pm = await _register(ctx, project=PROJECT, role="pm")
     with pytest.raises(JsonRpcError) as err:
         await _register(ctx, takeover="agent-edge/pm/1")
-    assert err.value.data["code"] == "agent_takeover_reason_required"
+    assert _code(err) == "agent_takeover_reason_required"
 
     new = await _register(ctx, takeover="agent-edge/pm/1", reason="owner: replace the PM chat")
     assert new.token == "agent-edge/pm/1#2"
     with pytest.raises(JsonRpcError) as err:
         await _write(ctx, pm.token, "x")
-    assert err.value.data["code"] == "agent_fenced"
+    assert _code(err) == "agent_fenced"
 
     async with env["pool"].acquire() as conn:
         events = await conn.fetch(
@@ -391,6 +397,6 @@ async def test_project_stays_in_the_team_it_was_first_registered_in(env: Any) ->
     try:
         with pytest.raises(JsonRpcError) as err:
             await _register(ctx, project=PROJECT, role="worker", team_id=other)
-        assert err.value.data["code"] == "agent_project_team_mismatch"
+        assert _code(err) == "agent_project_team_mismatch"
     finally:
         await _set(env["pool"], "DELETE FROM teams WHERE id = $1", other)
