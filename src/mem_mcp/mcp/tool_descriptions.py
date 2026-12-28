@@ -28,7 +28,9 @@ Contradiction detection: pass `check_contradictions=true` to have recent same-ty
 
 Examples: "Remember we chose PostgreSQL over MySQL." → type=decision. "Save this retry snippet." → type=snippet. "Note: deadline is March 15." → type=fact. "We're going freemium." → type=decision, tags=["pricing"]. "Add my comment on that trade memory: SL too tight." → type=note, parent_id="<trade-uuid>". "Save this for the team" → team_id=<uuid>, visibility="team".
 
-Note: `visibility="team"` requires `team_id` to be specified.""",
+Note: `visibility="team"` requires `team_id` to be specified.
+
+Agent messaging: if you registered with agent_register, pass `agent=<token>` on every write; the response then carries `inbox` with messages other agents sent you (handle them first). Add `to` ("worker", "agent-edge/worker/2" or "*") to make the write a message to other agents.""",
     "memory_search": """Search memories using a natural-language query — call this to retrieve previously stored information relevant to the current topic, or when the user references past conversations, decisions, or facts.
 
 Call when: user says "what did we decide", "remind me", "what was our", "do you remember", "what did I save about"; user asks a question whose answer might be in memory; user uses possessive pronouns about past work ("our plan", "my preferences", "the approach we chose"); a new conversation starts on a topic where prior context likely exists; you need to check for duplicates before calling memory_write.
@@ -57,6 +59,17 @@ Results: each item is a chunk snippet with provenance — memory_id, chunk_index
 Freshness: chunks are built asynchronously after writes (typically within ~5 minutes). A just-written memory may not appear yet — memory_search covers it immediately.
 
 Examples: "What did the LLD say about token budgets?" → query="token budget", type=decision. "Find the section about HNSW indexes across my notes" → query="HNSW index configuration".""",
+    "agent_register": """Get your agent identity for two-way messaging with other agent sessions (e.g. a PM and a worker) — call this ONCE at the start of a session that talks to other agents through memsys, before your first write.
+
+Identity is <project>/<role>/<instance>, e.g. agent-edge/pm/1. The server assigns the instance; never number yourself. The response has `token` (e.g. "agent-edge/pm/1#2"): pass it as `agent` on every memory_write / memory_write_async / memory_write_batch entry. Every such write then returns `inbox`: messages other agents sent you since your last call, with their content. Read and handle them before other work.
+
+Call when: a new agent session starts (project + role); the owner tells you to continue as an existing agent whose session ended (resume=<agent id>, reason); the owner tells you to replace an agent whose session is still running (takeover=<agent id>, reason — the old session's writes are rejected from then on); a dummy/test session (ephemeral=true: own id like agent-edge/pm/t1, never receives role-addressed mail).
+
+Do not call for: every turn (once per session; again only if a write says your token is unknown or fenced). Do not resume or take over an identity unless the owner said so — say in `reason` who asked. Do not invent tokens.
+
+Sending: memory_write(..., agent=<token>, to="worker") addresses all worker instances; to="agent-edge/worker/2" one instance; to="*" everyone in the project. A write without `to` is a normal note, not a message. Errors carry data.code: agent_fenced (stop writing as this identity, tell the owner), agent_live (use takeover), agent_unknown.
+
+Examples: PM session start → agent_register(project="agent-edge", role="pm"). Owner: "you are the PM again, the old chat died" → agent_register(resume="agent-edge/pm/1", reason="owner: old PM chat ended, continue as PM"). Test chat → agent_register(project="agent-edge", role="pm", ephemeral=true).""",
     "memory_write_async": """Submit a memory write fire-and-forget — call this when you want to persist a memory WITHOUT blocking the conversation turn on the synchronous write latency (300ms-2s with embedding).
 
 Call when: persisting a dialogue exchange mid-conversation where the user feels the wait of sync memory_write; PMO role-prompts persisting working notes/ambiguity captures during dialogue; any "log this and keep moving" pattern.

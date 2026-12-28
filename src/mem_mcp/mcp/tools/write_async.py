@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict
 from mem_mcp.db import system_tx, tenant_tx
 from mem_mcp.mcp.errors import JsonRpcError
 from mem_mcp.mcp.tool_descriptions import TOOL_DESCRIPTIONS
+from mem_mcp.mcp.tools._agent_common import stamp_agent_message
 from mem_mcp.mcp.tools._base import BaseTool, ToolContext
 from mem_mcp.mcp.tools.write import MemoryWriteInput
 
@@ -64,6 +65,12 @@ class MemoryWriteAsyncTool(BaseTool):
         assert isinstance(inp, MemoryWriteInput)
         if ctx.deps is None:
             raise JsonRpcError(-32603, "tool deps not wired")
+
+        # Agent identity is verified and stamped at SUBMIT time: the token's
+        # generation must be checked now (fencing), not whenever the drain runs.
+        # The queued payload carries the stamped metadata and no raw token.
+        if inp.agent is not None:
+            inp = await stamp_agent_message(ctx, inp)
 
         # Submit-time validation step 1: quota. Sync reject on exhaustion so
         # callers can't bypass quota via async.

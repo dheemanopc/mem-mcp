@@ -204,7 +204,25 @@ def make_mcp_router(
             )
 
         if method == "tools/call":
+            # Agent inbox (migration 0046): a write that carried an agent token
+            # returns the messages other agents sent this agent since its last
+            # call, so busy agents see them without polling.
+            inbox_line: str | None = None
+            try:
+                from mem_mcp.agents.inbox import summary_line
+                from mem_mcp.mcp.tools._agent_common import inbox_for_call
+
+                inbox = await inbox_for_call(ctx, dispatch_method, dispatch_params)
+                if inbox is not None and isinstance(result, dict):
+                    result["inbox"] = inbox
+                    inbox_line = summary_line(inbox)
+            except Exception:
+                # Inbox delivery must never break a write that already succeeded.
+                _log.exception("agent_inbox_failed", request_id=req_id)
+
             content_items: list[dict[str, object]] = [{"type": "text", "text": json.dumps(result)}]
+            if inbox_line is not None:
+                content_items.append({"type": "text", "text": inbox_line})
             # Pluck + render any pending plugin notices for this tenant; appended
             # as additional text content items so any MCP client sees them.
             try:

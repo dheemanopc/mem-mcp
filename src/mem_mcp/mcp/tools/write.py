@@ -8,13 +8,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from mem_mcp.db import system_tx, tenant_tx
 from mem_mcp.embeddings.bedrock import EmbeddingError
 from mem_mcp.embeddings.embed_or_skip import embed_or_skip
 from mem_mcp.mcp.errors import JsonRpcError
 from mem_mcp.mcp.tool_descriptions import TOOL_DESCRIPTIONS
+from mem_mcp.mcp.tools._agent_common import stamp_agent_message
 from mem_mcp.mcp.tools._base import BaseTool, ToolContext
 from mem_mcp.memory.contradiction import ContradictionCandidate
 from mem_mcp.memory.dedupe import check_dup
@@ -92,6 +93,24 @@ class MemoryWriteInput(BaseModel):
     # the write. Returns [] unless the server configures nli_backend=ollama.
     check_contradictions: bool = False
     contradiction_limit: int = Field(default=3, ge=1, le=10)
+    # Agent messaging (migration 0046): `agent` is the token agent_register
+    # returned; `to` makes the write a message. Never stored as given — the
+    # server stamps metadata.agent_msg from the verified identity instead.
+    agent: str | None = Field(default=None, max_length=200)
+    to: list[str] | None = Field(default=None, max_length=16)
+
+    @field_validator("to", mode="before")
+    @classmethod
+    def _coerce_to(cls, v: Any) -> Any:
+        return [v] if isinstance(v, str) else v
+
+    @model_validator(mode="after")
+    def _validate_agent_to(self) -> MemoryWriteInput:
+        if self.to is not None and self.agent is None:
+            raise ValueError(
+                "to needs agent: pass the token from agent_register so the message has a sender"
+            )
+        return self
 
     @field_validator("tags", mode="after")
     @classmethod
@@ -218,6 +237,9 @@ class MemoryWriteTool(BaseTool):
         assert isinstance(inp, MemoryWriteInput)
         if ctx.deps is None:
             raise JsonRpcError(-32603, "tool deps not wired")
+
+        if inp.agent is not None:
+            inp = await stamp_agent_message(ctx, inp)
 
         # Quota check (NoopQuotas is the v1 default; real enforcer in T-7.9)
         await ctx.deps.quotas.check_write(ctx.tenant_id, len(inp.content))
