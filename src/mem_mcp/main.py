@@ -58,6 +58,7 @@ from mem_mcp.mcp.tools._deps import make_default_deps
 from mem_mcp.mcp.tools.add_team_member import AddTeamMemberTool
 from mem_mcp.mcp.tools.admin_find_user import AdminFindUserTool
 from mem_mcp.mcp.tools.admin_get_user import AdminGetUserTool
+from mem_mcp.mcp.tools.agent_register import AgentRegisterTool
 from mem_mcp.mcp.tools.assign_role import AssignRoleTool
 from mem_mcp.mcp.tools.create_team import CreateTeamTool
 from mem_mcp.mcp.tools.delete import MemoryDeleteTool
@@ -498,6 +499,7 @@ def _wire_routers(app: FastAPI) -> None:
         MemoryExportTool,
         MemoryFeedbackTool,
         MemoryStatsTool,
+        AgentRegisterTool,
         # MemsysEnableKiteTool moved to mem-mcp-skill-kite plugin
         AddTeamMemberTool,
         AssignRoleTool,
